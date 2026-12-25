@@ -90,3 +90,8 @@ button.q{width:100%;border:0;background:none;text-align:left;border-radius:8px}.
 .switch{position:relative;width:42px;height:24px;padding:0;border:0;border-radius:12px;background:#CDBEAE}.switch i{position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .12s}.switch[aria-checked=true]{background:#2F6B40}.switch[aria-checked=true] i{left:21px}.switch:disabled{opacity:.6}
 .sub-row td{border-top:0;padding-top:2px;color:var(--mid);font-size:13px}.sub-row td:first-child{padding-left:38px}
 @media (max-width:1180px){.paper.photo img{max-height:230px;object-fit:contain}.items th:nth-child(2){width:36%}.items td.raw{min-width:90px}.cell.num{width:78px}td:has(>.cell.num){width:86px}}
+.reader{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.reader b,.reader small{display:block}
+.reader small{margin-top:4px}
+.reader.busy{border-left:5px solid #C2673F}
+.reader.late{border-left:5px solid #C98A1B}

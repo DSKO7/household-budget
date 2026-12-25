@@ -12,7 +12,7 @@
     error: null, offline: false, mode: 'edit', handle: null,
     ledger: C.newLedger(), dict: C.newDictionary(), info: { files: [], inbox: [], trouble: [] },
     view: 'review', week: '', receipt: '', month: C.localDate(new Date()).slice(0, 7), openCategory: '', span: 6, sum: '', weekAt: -1, folded: {},
-    form: null, dictQuery: '', save: 'idle', saveError: '', cacheAt: ''
+    form: null, dictQuery: '', save: 'idle', saveError: '', cacheAt: '', reader: { state: 'idle' }
   };
   const canEdit = () => S.phase === 'ready' && S.mode === 'edit' && !S.offline;
   const dis = () => (canEdit() ? '' : ' disabled');
@@ -36,7 +36,7 @@
       await FS.open(S.handle, S.mode === 'edit');
       Object.assign(S, await FS.load());
       S.offline = false; S.phase = 'ready'; S.save = 'idle'; dirty = false; clearPhotos(); hideToast();
-      pickWeek(false);
+      pickWeek(false); watchReader();
     } catch (e) {
       const cache = e.code === 'offline' || e.name === 'NotFoundError' || e.name === 'NotReadableError' ? await FS.local.get('cache').catch(() => null) : null;
       if (cache) {
@@ -62,6 +62,28 @@
     const w = ws.find((x) => x.week === S.week);
     if (!w) { S.receipt = ''; return; }
     if (!w.receipts.some((r) => r.key === S.receipt)) S.receipt = (w.receipts.find((r) => !r.confirmedAt) || w.receipts[0]).key;
+  }
+
+  /* ===== 読み取りの依頼 ===== */
+  const busy = (r) => r.state === 'asked' || r.state === 'running';
+  const minutesSince = (at) => (Date.now() - new Date(at || 0).getTime()) / 60000;
+  const stuck = (r) => (r.state === 'asked' && minutesSince(r.at) > 5) || (r.state === 'running' && minutesSince(r.at) > 35);
+  let readerTimer = 0;
+  async function watchReader() {
+    clearTimeout(readerTimer);
+    if (S.phase !== 'ready' || S.offline) return;
+    const before = S.reader;
+    let now;
+    try { now = await FS.readerState(); } catch (e) { now = before; /* 一時的に読めないだけなら、次の確認で分かる */ }
+    if (S.phase !== 'ready' || S.offline) return;
+    S.reader = now;
+    if (busy(before) && !busy(now) && now.state !== 'idle') {
+      if (!dirty && !saving && !$('#dlg').open && !S.form) await connect(); else { S.info.inbox = await FS.inbox().catch(() => S.info.inbox); schedule(); }
+      toast(now.state === 'done' ? '読み取りが終わりました' : now.message || '読み取りが最後まで終わりませんでした');
+      return;
+    }
+    if (busy(now)) readerTimer = setTimeout(watchReader, 10000);
+    if (S.view === 'inbox' && (now.state !== before.state || stuck(now))) schedule();
   }
 
   /* ===== 変更と保存 ===== */
@@ -196,6 +218,24 @@
   }
 
   /* ===== 取り込み ===== */
+  function readerCard(count) {
+    const r = S.reader, t = r.at ? new Date(r.at) : null;
+    const when = t && !isNaN(t) ? `${t.getMonth() + 1}/${t.getDate()} ${t.getHours()}:${String(t.getMinutes()).padStart(2, '0')}` : '';
+    const late = stuck(r);
+    const ask = `<button class="primary" data-a="ask" data-k="ask"${canEdit() && count ? '' : ' disabled'}>読み取りを依頼</button>`;
+    let text, sub, end = ask, cls = '';
+    if (r.state === 'asked' && !late) { text = '依頼しました'; sub = '1分ほどで読み取りが始まります。この画面を閉じても大丈夫です。'; end = `<button class="plain" data-a="ask-cancel"${dis()}>取り消す</button>`; cls = ' busy'; }
+    else if (r.state === 'asked') { text = 'Mac miniが依頼を受け取っていません'; sub = 'Mac miniの電源が入っていて、ログインした状態か確認してください。動き出すと自動で始まります。'; end = `<button class="plain" data-a="ask-cancel"${dis()}>取り消す</button>`; cls = ' late'; }
+    else if (r.state === 'running' && !late) { text = '読み取っています…'; sub = `${when} に開始。終わると自動で表示されます。この画面を閉じても大丈夫です。`; end = ''; cls = ' busy'; }
+    else if (r.state === 'running') { text = '読み取りが止まっているようです'; sub = 'もう一度依頼してください。'; cls = ' late'; }
+    else {
+      text = count ? `${count}枚の写真を読み取れます` : '「受付」に写真を入れると、読み取りを依頼できます';
+      const last = { done: '読み取りが終わりました', partial: r.message, failed: `読み取れませんでした（${r.message}）` }[r.state];
+      sub = [S.mode === 'view' ? '依頼できるのは「編集する」のMacだけです。' : count ? 'Mac miniのClaudeが読み取ります。' : '', last ? `前回 ${when}: ${last}` : ''].filter(Boolean).join(' ');
+      if (r.state === 'failed' || r.state === 'partial') cls = ' late';
+    }
+    return `<section class="card reader${cls}" aria-live="polite"><div><b>${esc(text)}</b><small>${esc(sub)}</small></div>${end}</section>`;
+  }
   function viewInbox() {
     const ws = new Map(C.weeks(S.ledger).map((w) => [w.week, w]));
     const rows = S.info.files.slice().reverse().map((f) => {
@@ -205,11 +245,12 @@
     }).join('');
     const photos = (list) => list.filter((n) => /\.(heic|heif|jpe?g|png)$/i.test(n));
     const inbox = photos(S.info.inbox), trouble = photos(S.info.trouble);
-    return `<header><h1>取り込み</h1><button class="primary" data-a="reload"${S.offline ? ' disabled' : ''}>最新の状態にする</button></header>
+    return `<header><h1>取り込み</h1><button class="second" data-a="reload"${S.offline ? ' disabled' : ''}>最新の状態にする</button></header>
       <div class="tiles">
-        <div class="tile"><small>読み取り待ちの写真</small><b>${inbox.length}枚</b><small>次の読み取りで処理されます</small></div>
+        <div class="tile"><small>読み取り待ちの写真</small><b>${inbox.length}枚</b><small>「受付」フォルダにあります</small></div>
         <div class="tile"><small>読み取れなかった写真</small><b>${trouble.length}枚</b><small>${trouble.length ? '「要確認」フォルダにあります。撮り直すか手入力してください' : 'ありません'}</small></div>
       </div>
+      ${readerCard(inbox.length)}
       <section class="card"><h2>読み取り結果</h2>${rows || '<p class="empty">まだ読み取り結果がありません。「受付」フォルダに写真を入れると、次の読み取りのあとここに届きます。</p>'}</section>
       <section class="card"><h2>このMacの設定</h2>
         <div class="row"><span>使い方<small>家計簿を直すのは1台だけにします</small></span><span class="seg small" role="radiogroup" aria-label="使い方">
@@ -458,6 +499,24 @@
     choose: chooseFolder,
     async resume() { if (await FS.allowed(S.handle, wantMode(), true).catch(() => false)) connect(); else { S.phase = 'resume'; render(); } },
     async reload() { if (dirty) await flush(); if (!dirty) connect(); },
+    async ask(el) {
+      if (!canEdit()) return;
+      el.disabled = true; // 二度押しを防ぐ
+      if (dirty) await flush(); // 直した分類を、辞書に入れてから読み取ってもらう
+      if (dirty) return;
+      try {
+        S.info.inbox = await FS.inbox();
+        if (!S.info.inbox.some((n) => /\.(heic|heif|jpe?g|png)$/i.test(n))) { render(); return toast('「受付」に写真がありません'); }
+        await FS.askReader();
+        S.reader = { state: 'asked', at: C.nowIso() };
+      } catch (e) { console.warn(e); render(); return toast('依頼できませんでした。共有フォルダの接続を確認してください'); }
+      render(); clearTimeout(readerTimer); readerTimer = setTimeout(watchReader, 10000);
+    },
+    async 'ask-cancel'() {
+      try { if (await FS.cancelAsk()) { S.reader = { state: 'idle' }; toast('依頼を取り消しました'); } else toast('もう読み取りが始まっています'); }
+      catch (e) { toast('取り消せませんでした'); }
+      render(); watchReader();
+    },
     'reload-force'() { dirty = false; clearTimeout(timer); connect(); },
     retry() { S.save = 'wait'; flush(); },
     async mode(el) {

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   const C = window.HBCore;
-  const DIR = { inbox: '受付', photos: '写真', trouble: '要確認', scans: '読み取り結果', data: '家計簿データ', dict: '辞書' };
+  const DIR = { inbox: '受付', photos: '写真', trouble: '要確認', scans: '読み取り結果', data: '家計簿データ', dict: '辞書', ask: '依頼' };
   const FILE = 'household-budget.json', PREV = 'household-budget.prev.json', DICT = 'dictionary.json', BACKUP = 'backup';
   const KEEP_DAYS = 30;
 
@@ -168,5 +168,25 @@
     return null;
   }
 
-  window.HBStore = { StoreError, local, allowed, open, load, save, photo, folderName: () => (rootDir ? rootDir.name : '') };
+  /* 読み取りの依頼。依頼ファイルを置くと、Mac mini の見張りが受け取って読み取りを始める */
+  const REQ = 'request.json', STATUS = 'status.json';
+  async function readerState() {
+    const dir = dirs.ask || (dirs.ask = await child(rootDir, DIR.ask, 'dir'));
+    if (!dir) return { state: 'idle' };
+    const req = await child(dir, REQ, 'file');
+    if (req) return { state: 'asked', at: new Date((await req.getFile()).lastModified).toISOString() };
+    // 受け取った直後は status.json が前回のままなので、running.json があれば読み取り中とみなす
+    const run = await child(dir, 'running.json', 'file'), st = (await readJson(dir, STATUS).catch(() => null)) || { state: 'idle' };
+    return run && st.state !== 'running' ? { state: 'running', at: new Date((await run.getFile()).lastModified).toISOString() } : st;
+  }
+  async function askReader() {
+    dirs.ask = await child(rootDir, DIR.ask, 'dir') || await rootDir.getDirectoryHandle(DIR.ask, { create: true });
+    await writeJson(dirs.ask, REQ, { format: 'household-budget-request', at: C.nowIso() });
+  }
+  async function cancelAsk() {
+    try { await dirs.ask.removeEntry(REQ); return true; } catch (e) { if (missing(e)) return false; throw e; }
+  }
+  const inbox = async () => (dirs.inbox ? names(dirs.inbox) : []);
+
+  window.HBStore = { StoreError, local, allowed, open, load, save, photo, readerState, askReader, cancelAsk, inbox, folderName: () => (rootDir ? rootDir.name : '') };
 })();
