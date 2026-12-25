@@ -373,14 +373,13 @@
   function monthCards() {
     const L = S.ledger, prev = C.addMonths(S.month, -1), now = C.summary(L, S.month), last = C.summary(L, prev), st = C.status(L, S.month), lastRows = C.status(L, prev).rows;
     const lastOf = (n) => { const r = lastRows.find((x) => x.name === n); return r ? r.used : 0; };
-    const term = S.month === C.localDate(new Date()).slice(0, 7) ? '今月' : 'この月', diff = now.expense - last.expense, top = topUsed(st.rows);
-    return `${st.planned ? `<div class="tiles"><div class="tile"><small>${term}の予算</small><b>${yen(st.budget)}</b></div><div class="tile"><small>使った金額（予算のある分類）</small><b>${yen(st.used)}</b></div><div class="tile"><small>予算との差</small>${left(st.budget - st.used, 'big')}</div></div>` : ''}
+    const diff = now.expense - last.expense, top = topUsed(st.rows);
+    return `<div class="tiles small"><div class="tile"><small>支出の合計</small><b>${yen(now.expense)}</b><small>${last.expense ? (diff === 0 ? '先月と同じ' : `先月より ${yen(Math.abs(diff))} ${diff > 0 ? '多い' : '少ない'}`) : '先月の記録はありません'}</small></div>
+        <div class="tile"><small>収入</small><b>${yen(now.income)}</b><small>${now.income ? `支出との差 ${yen(now.income - now.expense)}` : '手入力で記録できます'}</small></div>
+        <div class="tile"><small>レシート</small><b>${now.receipts}枚</b><small>${now.issues ? `要確認 ${now.issues}枚` : '要確認なし'}</small></div></div>
       <section class="card"><h2>分類別</h2>
         ${st.rows.length ? rowHead + st.rows.map((r) => budgetRow(r, lastOf(r.name), top)).join('') + `<p class="hint">${barHint(st.rows)}</p>` : '<p class="empty">分類がまだありません。</p>'}
-        ${st.planned ? '' : budgetButton()}${categoryItems(st.list, '')}</section>
-      <div class="tiles small"><div class="tile"><small>支出の合計（予算なしの分類も含む）</small><b>${yen(now.expense)}</b><small>${last.expense ? (diff === 0 ? '先月と同じ' : `先月より ${yen(Math.abs(diff))} ${diff > 0 ? '多い' : '少ない'}`) : '先月の記録はありません'}</small></div>
-        <div class="tile"><small>収入</small><b>${yen(now.income)}</b><small>${now.income ? `支出との差 ${yen(now.income - now.expense)}` : '手入力で記録できます'}</small></div>
-        <div class="tile"><small>レシート</small><b>${now.receipts}枚</b><small>${now.issues ? `要確認 ${now.issues}枚` : '要確認なし'}</small></div></div>`;
+        ${st.planned ? '' : budgetButton()}${categoryItems(st.list, '')}</section>`;
   }
 
   /* ===== 月の比較 ===== */
