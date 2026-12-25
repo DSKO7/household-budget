@@ -5,13 +5,13 @@
   const $ = (s, r) => (r || document).querySelector(s);
   const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const yen = C.yen;
-  const NAV = [['inbox', '取り込み'], ['review', '確認・修正'], ['month', '月のまとめ'], ['compare', '月の比較'], ['manual', '手入力・くり返し'], ['dict', '分類と辞書']];
+  const NAV = [['inbox', '取り込み'], ['review', '確認・修正'], ['month', 'まとめ'], ['compare', '月の比較'], ['manual', '手入力・くり返し'], ['dict', '分類・予算・辞書']];
 
   const S = {
     phase: 'boot', // boot | welcome | resume | ready | error
     error: null, offline: false, mode: 'edit', handle: null,
     ledger: C.newLedger(), dict: C.newDictionary(), info: { files: [], inbox: [], trouble: [] },
-    view: 'review', week: '', receipt: '', month: C.localDate(new Date()).slice(0, 7), openCategory: '', span: 6,
+    view: 'review', week: '', receipt: '', month: C.localDate(new Date()).slice(0, 7), openCategory: '', span: 6, sum: '', weekAt: -1, folded: {},
     form: null, dictQuery: '', save: 'idle', saveError: '', cacheAt: ''
   };
   const canEdit = () => S.phase === 'ready' && S.mode === 'edit' && !S.offline;
@@ -133,13 +133,16 @@
 
   /* ===== 部品 ===== */
   const logo = '<svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><path d="M4 13 L14 5 L24 13 V24 H4 Z" fill="none" stroke="#C2673F" stroke-width="2.2" stroke-linejoin="round"/><path d="M11 24 V17 H17 V24" fill="none" stroke="#C2673F" stroke-width="2.2"/></svg>';
-  const colorOf = (name) => (S.ledger.categories.find((c) => c.name === name) || { color: '#8C7B70' }).color;
+  const colorOf = (name) => (C.catOf(S.ledger, C.topOf(S.ledger, name)) || { color: '#8C7B70' }).color;
+  const catLabel = (name) => { const t = C.topOf(S.ledger, name); return t === name ? name : `${t} › ${name}`; };
+  const catTree = () => C.tops(S.ledger).flatMap((c) => [c].concat(C.kids(S.ledger, c.name)));
+  const catOptions = (names, value) => names.map((n) => `<option value="${esc(n)}"${n === value ? ' selected' : ''}>${esc(catLabel(n))}</option>`).join('');
   function categorySelect(value, attrs, extra) {
-    const names = S.ledger.categories.map((c) => c.name);
+    const names = catTree().map((c) => c.name);
     if (value && !names.includes(value)) names.push(value);
     return `<select ${attrs} class="chip ${value ? '' : 'none'} ${extra || ''}" style="--c:${esc(colorOf(value))}"${dis()}>
       ${value ? '' : '<option value="">分類を選ぶ</option>'}
-      ${names.map((n) => `<option${n === value ? ' selected' : ''}>${esc(n)}</option>`).join('')}
+      ${catOptions(names, value)}
       <option value="+">＋ 新しい分類…</option></select>`;
   }
   const monthBar = (extra) => `<div class="monthbar"><button class="square" data-a="month" data-n="-1" aria-label="前の月">‹</button><span>${C.monthLabel(S.month)}</span><button class="square" data-a="month" data-n="1" aria-label="次の月">›</button>${extra || ''}</div>`;
@@ -275,40 +278,66 @@
     if (S.receipt === r.key && S.view === 'review') { const n = $('.paper'); if (n) n.outerHTML = photoBox(r); }
   }
 
-  /* ===== 月のまとめ ===== */
+  /* ===== まとめ（週・月） ===== */
+  const ICON = { ok: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="7" fill="#2F6B40"/><path d="M4 7.2l2.1 2.1L10 5.2" stroke="#fff" stroke-width="1.7" fill="none"/></svg>', ng: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 .8L13.6 13H.4Z" fill="#B3261E"/><path d="M7 5v3.6M7 10v1.4" stroke="#fff" stroke-width="1.5"/></svg>' };
+  const left = (d, cls) => `<span class="left ${d < 0 ? 'ng' : 'ok'} ${cls || ''}">${d < 0 ? ICON.ng : ICON.ok}<em>${d < 0 ? '超過' : '残り'}</em><b>${yen(Math.abs(d))}</b></span>`;
+  /* 予算の線は全部の行で同じ位置（幅の75%）。超えた分は線の右に出す */
+  function budgetRow(r, last, free) {
+    const has = r.budget != null, over = has && r.used > r.budget, k = has ? 75 / Math.max(1, r.budget) : free ? 100 / free : 0;
+    const w = (v) => Math.max(0, Math.min(100, Math.round(v * k * 10) / 10)), n = esc(r.name), folded = S.folded[r.name];
+    const sub = r.kids.length ? r.kids.concat(r.own ? [{ name: '', used: r.own }] : []) : [];
+    const kk = has ? k : 100 / Math.max(1, r.used);
+    return `<div class="q"><span class="n">${sub.length ? `<button class="fold" data-a="fold" data-v="${n}" data-k="fold-${n}" aria-expanded="${!folded}" aria-label="${n}の内訳">${folded ? '▸' : '▾'}</button>` : ''}<b>${n}</b></span>
+      <button class="gauge" data-a="category" data-v="${n}" data-k="cat-${n}" aria-expanded="${S.openCategory === r.name}" aria-label="${n} 使った金額 ${yen(r.used)}${has ? ` 予算 ${yen(r.budget)}` : ''}" data-tip="${esc(`${r.name}\n使った ${yen(r.used)}${has ? `\n予算 ${yen(r.budget)}（${Math.round(r.used / Math.max(1, r.budget) * 100)}%）` : ''}${last != null ? `\n先月 ${yen(last)}` : ''}`)}">
+        ${has || free ? `<span class="tr"><i style="width:${has ? Math.min(75, w(r.used)) : w(r.used)}%;background:${esc(r.color)}"></i>${over ? `<i class="ov" style="width:${Math.min(25, w(r.used) - 75)}%"></i>` : ''}${has ? '<s></s>' : ''}</span>` : ''}
+        <span class="cap"><span>使った ${yen(r.used)}</span>${has ? `<span class="bl">予算 ${yen(r.budget)}</span>` : ''}</span></button>
+      ${has ? left(r.budget - r.used) : '<span class="left none">予算なし</span>'}</div>
+      ${folded ? '' : sub.map((x) => `<button class="q kid" data-a="category" data-v="${esc(x.name || r.name + '\n')}" data-k="kid-${n}-${esc(x.name)}" aria-expanded="${S.openCategory === (x.name || r.name + '\n')}"><span class="n">${esc(x.name || '内訳なし')}</span><span class="tr thin"><i style="width:${Math.max(0, Math.min(100, Math.round(x.used * kk * 10) / 10))}%;background:${esc(r.color)}"></i></span><span class="num">${yen(x.used)}</span></button>`).join('')}`;
+  }
   function viewMonth() {
-    const now = C.summary(S.ledger, S.month), last = C.summary(S.ledger, C.addMonths(S.month, -1));
-    const names = [...new Set(S.ledger.categories.map((c) => c.name).concat(Object.keys(now.byCategory), Object.keys(last.byCategory)))].filter((n) => now.byCategory[n] || last.byCategory[n]);
-    names.sort((a, b) => (now.byCategory[b] || 0) - (now.byCategory[a] || 0));
-    const max = Math.max(1, ...names.map((n) => Math.max(now.byCategory[n] || 0, last.byCategory[n] || 0)));
-    const width = (v) => Math.max(0, Math.round((v || 0) / max * 1000) / 10);
-    const diff = now.expense - last.expense;
-    const undated = S.ledger.receipts.filter((r) => !C.monthOf(r.date)).length;
-    const rec = S.ledger.recurring.map((x) => C.recurringIn(x, S.month)).filter(Boolean);
-    const picked = names.includes(S.openCategory) ? S.openCategory : '';
-    const items = now.list.filter((e) => e.kind !== '収入' && e.category === picked);
-    return `<header><h1>月のまとめ</h1>${monthBar()}</header>
-      ${now.openReceipts ? `<div class="notice"><span>まだ確認していないレシート${now.openReceipts}枚（${yen(now.open)}）を仮の数字として含んでいます。</span><button data-a="view" data-v="review">確認する</button></div>` : ''}
-      ${undated ? `<div class="notice warn"><span>日付が不明のレシート${undated}枚は、どの月にも入っていません。</span><button data-a="view" data-v="review">確認する</button></div>` : ''}
-      <div class="tiles">
-        <div class="tile"><small>今月の支出</small><b>${yen(now.expense)}</b><small>${last.expense ? (diff === 0 ? '先月と同じ' : `先月より ${yen(Math.abs(diff))} ${diff > 0 ? '多い' : '少ない'}`) : '先月の記録はありません'}</small></div>
-        <div class="tile"><small>レシート</small><b>${now.receipts}枚</b><small>${now.issues ? `要確認 ${now.issues}枚` : '要確認なし'}</small></div>
-        <div class="tile"><small>収入</small><b>${yen(now.income)}</b><small>${now.income ? `支出との差 ${yen(now.income - now.expense)}` : '手入力で記録できます'}</small></div></div>
-      <div class="cols"><section class="card grow"><h2>分類別（先月との比較）</h2>
-        ${names.length ? names.map((n) => `<button class="bar" data-a="category" data-v="${esc(n)}" data-k="cat-${esc(n)}" aria-expanded="${n === picked}" data-tip="${esc(`${n}\n今月 ${yen(now.byCategory[n] || 0)}\n先月 ${yen(last.byCategory[n] || 0)}`)}">
-          <b>${esc(n)}</b><span class="track"><i style="width:${width(now.byCategory[n])}%;background:${esc(colorOf(n))}"></i><i class="prev" style="width:${width(last.byCategory[n])}%"></i></span>
-          <span class="num">${yen(now.byCategory[n] || 0)}<small>先月 ${yen(last.byCategory[n] || 0)}</small></span></button>`).join('') + '<p class="hint">太い線が今月、細い線が先月。分類を押すと品目の一覧が出ます。</p>' : '<p class="empty">この月の支出はまだありません。</p>'}</section>
-      <section class="card side"><h2>毎月くり返す</h2>${rec.map((x) => `<div class="row${x.skipped ? ' off' : ''}"><span>${esc(x.rec.name)}<small>毎月${x.rec.day}日 · ${esc(x.rec.kind === '収入' ? '収入' : x.rec.category || C.UNSET)}${x.skipped ? ' · この月は止めています' : ''}</small></span><span class="num">${yen(x.amount)}</span></div>`).join('') || '<p class="empty">まだありません。</p>'}
-        <button class="plain" data-a="view" data-v="manual">＋ 手入力を追加</button></section></div>
-      ${picked ? `<section class="card" id="catlist"><h2>${esc(picked)}の品目（${items.length}件・${yen(now.byCategory[picked] || 0)}）</h2><div class="scroll"><table><thead><tr><th>日付</th><th>品目</th><th>店・メモ</th><th class="num">金額</th></tr></thead><tbody>
-        ${items.map((e) => `<tr><td class="nw">${C.dateLabel(e.date)}</td><td>${esc(e.name)}${e.type === 'レシート' ? (e.open ? ' <span class="tag guess">未確認</span>' : '') : ` <span class="tag">${e.type === '毎月' ? '手入力・毎月' : '手入力'}</span>`}</td><td>${e.key ? `<button class="link" data-a="goto" data-v="${esc(e.key)}">${esc(e.where || '店名不明')}</button>` : esc(e.where)}</td><td class="num">${yen(e.amount)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
+    const L = S.ledger, today = C.localDate(new Date()), ws = C.monthWeeks(S.month);
+    if (!S.sum) S.sum = C.tops(L).some((c) => c.weekly) ? 'week' : 'month';
+    const weekly = S.sum === 'week';
+    let at = S.weekAt; if (at < 0 || at >= ws.length) at = Math.max(0, ws.findIndex((w) => today >= w.start && today <= w.end));
+    const week = weekly ? ws[at] : null, now = C.summary(L, S.month), st = C.status(L, S.month, week);
+    const seg = `<div class="seg" role="radiogroup" aria-label="まとめる期間"><button role="radio" aria-checked="${weekly}" data-a="sum" data-v="week">週</button><button role="radio" aria-checked="${!weekly}" data-a="sum" data-v="month">月</button></div>`;
+    const undated = L.receipts.filter((r) => !C.monthOf(r.date)).length, open = st.list.filter((e) => e.open), openCount = new Set(open.map((e) => e.key)).size;
+    const isNow = week && today >= week.start && today <= week.end, term = weekly ? (isNow ? '今週' : 'この週') : S.month === today.slice(0, 7) ? '今月' : 'この月';
+    const lastM = weekly ? null : C.status(L, C.addMonths(S.month, -1)), lastOf = (n) => { const r = lastM && lastM.rows.find((x) => x.name === n); return lastM ? (r ? r.used : 0) : null; };
+    const free = !weekly && !st.planned ? Math.max(1, ...st.rows.map((r) => r.used)) : 0;
+    // 開いている分類の品目。親なら内訳も含める。末尾の改行は「内訳なし」の印
+    const pick = S.openCategory, exact = pick.endsWith('\n'), name = pick.trim();
+    const items = pick ? st.list.filter((e) => (exact || C.topOf(L, name) !== name ? e.category === name : C.topOf(L, e.category) === name)) : [];
+    const withCat = pick && !exact && C.kids(L, name).length;
+    const last = weekly ? null : C.summary(L, C.addMonths(S.month, -1)), diff = last ? now.expense - last.expense : 0;
+    const chips = weekly ? `<div class="wk">${ws.map((w, i) => {
+      const x = C.status(L, S.month, w), md = (d) => `${+S.month.slice(5)}/${d}`;
+      return `<button data-a="pick-week" data-v="${i}" data-k="wk${i}" aria-pressed="${i === at}"><span>${w.from === w.to ? md(w.from) : `${md(w.from)}〜${md(w.to)}`}${today >= w.start && today <= w.end ? '（今週）' : ''}</span>${w.start > today ? '<span class="sub">これから</span>' : x.planned ? left(x.budget - x.used, 'sm') : '<span class="sub">予算なし</span>'}</button>`;
+    }).join('')}</div>` : '';
+    const setup = `<button class="second" data-a="view" data-v="dict">予算を設定する</button>`;
+    return `<header><h1>まとめ</h1>${seg}${monthBar()}</header>${chips}
+      ${openCount ? `<div class="notice"><span>まだ確認していないレシート${openCount}枚（${yen(open.reduce((s, e) => s + e.amount, 0))}）を仮の数字として含んでいます。</span><button data-a="view" data-v="review">確認する</button></div>` : ''}
+      ${undated ? `<div class="notice warn"><span>日付が不明のレシート${undated}枚は、どの週・月にも入っていません。</span><button data-a="view" data-v="review">確認する</button></div>` : ''}
+      ${st.planned ? `<div class="tiles"><div class="tile"><small>${term}の予算</small><b>${yen(st.budget)}</b></div><div class="tile"><small>使った金額（予算のある分類）</small><b>${yen(st.used)}</b></div><div class="tile"><small>予算との差</small>${left(st.budget - st.used, 'big')}</div></div>` : ''}
+      <section class="card"><h2>${weekly ? `${term}の状況　${C.dateLabel(week.start)}〜${C.dateLabel(week.end)}` : '分類別'}</h2>
+        ${st.rows.length ? st.rows.map((r) => budgetRow(r, lastOf(r.name), free)).join('') + `<p class="hint">分類を押すと品目の一覧が出ます。${st.planned ? '縦の線が予算、赤いしま模様が超えた分です。' : ''}</p>` : weekly ? '<p class="empty">週で見る分類がまだありません。予算を入れて「週でも見る」をオンにしてください。</p>' : '<p class="empty">この月の支出はまだありません。</p>'}
+        ${st.planned ? '' : canEdit() ? setup : ''}</section>
+      ${pick ? `<section class="card" id="catlist"><h2>${esc(exact ? name + '（内訳なし）' : catLabel(name))}の品目（${items.length}件・${yen(items.reduce((s, e) => s + e.amount, 0))}）</h2>${items.length ? `<div class="scroll"><table><thead><tr><th>日付</th><th>品目</th>${withCat ? '<th>内訳</th>' : ''}<th>店・メモ</th><th class="num">金額</th></tr></thead><tbody>
+        ${items.map((e) => `<tr><td class="nw">${C.dateLabel(e.date)}</td><td>${esc(e.name)}${e.type === 'レシート' ? (e.open ? ' <span class="tag guess">未確認</span>' : '') : ` <span class="tag">${e.type === '毎月' ? '手入力・毎月' : '手入力'}</span>`}</td>${withCat ? `<td>${e.category === name ? '' : esc(e.category)}</td>` : ''}<td>${e.key ? `<button class="link" data-a="goto" data-v="${esc(e.key)}">${esc(e.where || '店名不明')}</button>` : esc(e.where)}</td><td class="num">${yen(e.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">この期間の品目はありません。</p>'}</section>` : ''}
+      ${weekly ? '' : `<div class="tiles small"><div class="tile"><small>支出の合計（予算なしの分類も含む）</small><b>${yen(now.expense)}</b><small>${last.expense ? (diff === 0 ? '先月と同じ' : `先月より ${yen(Math.abs(diff))} ${diff > 0 ? '多い' : '少ない'}`) : '先月の記録はありません'}</small></div>
+        <div class="tile"><small>収入</small><b>${yen(now.income)}</b><small>${now.income ? `支出との差 ${yen(now.income - now.expense)}` : '手入力で記録できます'}</small></div>
+        <div class="tile"><small>レシート</small><b>${now.receipts}枚</b><small>${now.issues ? `要確認 ${now.issues}枚` : '要確認なし'}</small></div></div>`}
+      <div><button class="plain" data-a="view" data-v="manual">＋ 手入力を追加</button></div>`;
   }
 
   /* ===== 月の比較 ===== */
   function viewCompare() {
     const months = Array.from({ length: S.span }, (_, i) => C.addMonths(S.month, i - S.span + 1));
     const data = months.map((m) => C.summary(S.ledger, m));
-    const names = [...new Set(S.ledger.categories.map((c) => c.name).concat(...data.map((d) => Object.keys(d.byCategory))))].filter((n) => data.some((d) => d.byCategory[n]));
+    // 親の行は内訳を含む合計。その下に内訳を並べる
+    const sums = data.map((d) => { const t = {}; for (const [n, v] of Object.entries(d.byCategory)) { const p = C.topOf(S.ledger, n); t[p] = (t[p] || 0) + v; } return t; });
+    const known = S.ledger.categories.map((c) => c.name), extra = [...new Set(data.flatMap((d) => Object.keys(d.byCategory)))].filter((n) => !known.includes(n));
+    const lines = C.tops(S.ledger).map((c) => c.name).concat(extra).flatMap((n) => [{ n, v: sums.map((t) => t[n]) }].concat(C.kids(S.ledger, n).map((k) => ({ n: k.name, kid: true, v: data.map((d) => d.byCategory[k.name]) })))).filter((x) => x.v.some(Boolean));
     const max = Math.max(1, ...data.map((d) => d.expense));
     const used = data.filter((d) => d.list.length).length || 1;
     const short = (m, i) => (i === 0 || m.endsWith('-01') ? `${m.slice(0, 4)}年` : '') + `${+m.slice(5)}月`;
@@ -316,8 +345,8 @@
       <div class="tabs"><div class="seg small" role="radiogroup" aria-label="期間">${[3, 6, 12].map((n) => `<button role="radio" aria-checked="${S.span === n}" data-a="span" data-v="${n}">${n}か月</button>`).join('')}</div>${monthBar('<span class="sub">まで</span>')}</div>
       <section class="card"><h2>支出の合計</h2><div class="chart">${data.map((d, i) => `<button class="col" data-a="open-month" data-v="${d.month}" data-tip="${esc(`${C.monthLabel(d.month)}\n支出 ${yen(d.expense)}`)}" aria-label="${C.monthLabel(d.month)} ${yen(d.expense)}">
         <span class="val">${S.span <= 6 || d.month === S.month || d.expense === max ? yen(d.expense) : ''}</span><i style="height:${Math.round(d.expense / max * 160)}px"></i><span class="lab">${short(d.month, i)}</span></button>`).join('')}</div></section>
-      <section class="card"><h2>分類別</h2>${names.length ? `<div class="scroll"><table class="matrix"><thead><tr><th>分類</th>${months.map((m, i) => `<th class="num">${short(m, i)}</th>`).join('')}<th class="num">平均</th></tr></thead><tbody>
-        ${names.map((n) => `<tr><td class="nw"><i class="dot" style="background:${esc(colorOf(n))}"></i>${esc(n)}</td>${data.map((d) => `<td class="num">${d.byCategory[n] ? yen(d.byCategory[n]) : '—'}</td>`).join('')}<td class="num">${yen(data.reduce((s, d) => s + (d.byCategory[n] || 0), 0) / used)}</td></tr>`).join('')}
+      <section class="card"><h2>分類別</h2>${lines.length ? `<div class="scroll"><table class="matrix"><thead><tr><th>分類</th>${months.map((m, i) => `<th class="num">${short(m, i)}</th>`).join('')}<th class="num">平均</th></tr></thead><tbody>
+        ${lines.map((x) => `<tr${x.kid ? ' class="sub-row"' : ''}><td class="nw">${x.kid ? '' : `<i class="dot" style="background:${esc(colorOf(x.n))}"></i>`}${esc(x.n)}</td>${x.v.map((v) => `<td class="num">${v ? yen(v) : '—'}</td>`).join('')}<td class="num">${yen(x.v.reduce((s, v) => s + (v || 0), 0) / used)}</td></tr>`).join('')}
         </tbody><tfoot><tr><td>支出の合計</td>${data.map((d) => `<td class="num">${yen(d.expense)}</td>`).join('')}<td class="num">${yen(data.reduce((s, d) => s + d.expense, 0) / used)}</td></tr>
         <tr><td>収入</td>${data.map((d) => `<td class="num">${d.income ? yen(d.income) : '—'}</td>`).join('')}<td class="num">${yen(data.reduce((s, d) => s + d.income, 0) / used)}</td></tr></tfoot></table></div><p class="hint">平均は、記録のある${used}か月で計算しています。棒を押すとその月のまとめを開きます。</p>` : '<p class="empty">この期間の記録はまだありません。</p>'}</section>`;
   }
@@ -342,8 +371,8 @@
         <label>メモ<input class="field" type="text" data-f="memo" data-k="f-memo" value="${esc(f.memo)}" placeholder="一覧にも表示されます"${dis()}></label>
         ${f.error ? `<div class="mark flag wide" role="alert">${esc(f.error)}</div>` : ''}
         ${f.id ? `<div class="two"><button class="primary" data-save="over"${dis()}>上書きする</button><button type="button" class="second" data-a="form-copy"${dis()}>別の項目として追加</button></div><div class="actions"><button type="button" class="plain" data-a="form-cancel">やめる</button><button type="button" class="plain danger" data-a="form-delete"${dis()}>削除</button></div>` : `<button class="primary"${dis()}>追加する</button>${f.repeat ? `<p class="hint">${C.monthLabel(S.month)}から毎月入ります。始める月は右上の月で選べます。</p>` : ''}`}</form>
-      <div class="grow stack"><section class="card"><h2>${m}月の手入力（単発）</h2>${once.map((e) => `<div class="row"><span>${esc(e.name)}<small>${C.dateLabel(e.date)} · ${esc(e.kind === '収入' ? '収入' : e.category || C.UNSET)}${e.memo ? ' · ' + esc(e.memo) : ''}</small></span><span class="end"><span class="num">${yen(e.amount)}</span><button class="plain" data-a="form-edit" data-v="${esc(e.id)}"${dis()}>直す</button></span></div>`).join('') || '<p class="empty">この月の手入力はありません。</p>'}</section>
-        <section class="card"><h2>毎月くり返す（${m}月）</h2>${rec.map((x) => `<div class="row${x.skipped ? ' off' : ''}"><span>${esc(x.rec.name)}<small>毎月${x.rec.day}日 · ${esc(x.rec.kind === '収入' ? '収入' : x.rec.category || C.UNSET)}${x.rec.memo ? ' · ' + esc(x.rec.memo) : ''}${x.skipped ? ' · この月は止めています' : x.changed ? ' · この月だけの金額' : ''}</small></span>
+      <div class="grow stack"><section class="card"><h2>${m}月の手入力（単発）</h2>${once.map((e) => `<div class="row"><span>${esc(e.name)}<small>${C.dateLabel(e.date)} · ${esc(e.kind === '収入' ? '収入' : catLabel(e.category || C.UNSET))}${e.memo ? ' · ' + esc(e.memo) : ''}</small></span><span class="end"><span class="num">${yen(e.amount)}</span><button class="plain" data-a="form-edit" data-v="${esc(e.id)}"${dis()}>直す</button></span></div>`).join('') || '<p class="empty">この月の手入力はありません。</p>'}</section>
+        <section class="card"><h2>毎月くり返す（${m}月）</h2>${rec.map((x) => `<div class="row${x.skipped ? ' off' : ''}"><span>${esc(x.rec.name)}<small>毎月${x.rec.day}日 · ${esc(x.rec.kind === '収入' ? '収入' : catLabel(x.rec.category || C.UNSET))}${x.rec.memo ? ' · ' + esc(x.rec.memo) : ''}${x.skipped ? ' · この月は止めています' : x.changed ? ' · この月だけの金額' : ''}</small></span>
           <span class="end"><span class="num">${yen(x.amount)}</span>${x.skipped ? `<button class="plain" data-a="rec-unskip" data-v="${esc(x.rec.id)}"${dis()}>戻す</button>` : `<button class="plain" data-a="rec-change" data-v="${esc(x.rec.id)}"${dis()}>金額・停止</button>`}<button class="plain" data-a="form-edit" data-v="${esc(x.rec.id)}"${dis()}>直す</button></span></div>`).join('') || '<p class="empty">家賃やサブスクなど、毎月決まった支出・収入を登録できます。</p>'}</section></div></div>`;
   }
   function submitForm(asNew) {
@@ -361,17 +390,27 @@
 
   /* ===== 分類と辞書 ===== */
   function viewDict() {
-    const cats = S.ledger.categories;
-    return `<header><h1>分類と辞書</h1></header><div class="cols"><section class="card side"><h2>分類</h2>
-      ${cats.map((c, i) => `<div class="row"><span class="end"><i class="dot" style="background:${esc(c.color)}"></i><input type="text" class="cell" data-c="cat-name" data-i="${i}" data-k="cat${i}" value="${esc(c.name)}" aria-label="分類名"${dis()}></span>
-        <span class="end tight"><button class="x" data-a="cat-move" data-i="${i}" data-n="-1" aria-label="${esc(c.name)}を上へ"${i && canEdit() ? '' : ' disabled'}>↑</button><button class="x" data-a="cat-move" data-i="${i}" data-n="1" aria-label="${esc(c.name)}を下へ"${i < cats.length - 1 && canEdit() ? '' : ' disabled'}>↓</button><button class="x" data-a="cat-del" data-i="${i}" aria-label="${esc(c.name)}を削除"${dis()}>×</button></span></div>`).join('')}
-      <button class="plain" data-a="cat-add"${dis()}>＋ 分類を追加</button></section>
-      <section class="card grow"><h2>辞書</h2><p class="sub">レシートの品名と分類の対応表です。読み取りのときに使われます。</p>
-        <input class="field" type="search" placeholder="品名でさがす" data-k="dq" data-live="dict" value="${esc(S.dictQuery)}" aria-label="品名でさがす"><div id="dictrows">${dictRows()}</div></section></div>`;
+    const month = C.localDate(new Date()).slice(0, 7), all = S.ledger.categories;
+    const row = (c, sibs) => {
+      const i = all.indexOf(c), at = sibs.indexOf(c), kid = !!c.parent, b = C.budgetIn(c, month), n = esc(c.name), hasKids = C.kids(S.ledger, c.name).length;
+      return `<div class="crow${kid ? ' ck' : ''}"><span class="cname"><i class="dot" style="background:${esc(colorOf(c.name))}"></i><input type="text" class="cell" data-c="cat-name" data-i="${i}" data-k="cat${i}" value="${n}" aria-label="分類名"${dis()}></span>
+        ${kid ? '<span></span><span></span>' : `<input type="text" inputmode="numeric" class="field budget" data-c="cat-budget" data-i="${i}" data-k="cb${i}" value="${b == null ? '' : b.toLocaleString('ja-JP')}" placeholder="なし" aria-label="${n}の月の予算"${dis()}>
+        <button class="switch" role="switch" aria-checked="${!!c.weekly}" data-a="cat-weekly" data-i="${i}" data-k="cw${i}" aria-label="${n}を週でも見る"${dis()}><i></i></button>`}
+        <span class="end tight">${kid ? '' : `<button class="plain" data-a="cat-add" data-v="${n}"${dis()}>＋内訳</button>`}${hasKids ? '' : `<button class="plain" data-a="cat-parent" data-i="${i}"${dis()}>移す</button>`}
+          <button class="x" data-a="cat-move" data-i="${i}" data-n="-1" aria-label="${n}を上へ"${at && canEdit() ? '' : ' disabled'}>↑</button><button class="x" data-a="cat-move" data-i="${i}" data-n="1" aria-label="${n}を下へ"${at < sibs.length - 1 && canEdit() ? '' : ' disabled'}>↓</button><button class="x" data-a="cat-del" data-i="${i}" aria-label="${n}を削除"${dis()}>×</button></span></div>`;
+    };
+    const top = C.tops(S.ledger);
+    return `<header><h1>分類・予算・辞書</h1></header><section class="card"><h2>分類と予算</h2>
+      <div class="scroll"><div class="ctable"><div class="crow chead"><span>分類</span><span>月の予算（円）</span><span>週でも見る</span><span></span></div>
+      ${top.map((c) => { const ks = C.kids(S.ledger, c.name); return row(c, top) + ks.map((k) => row(k, ks)).join(''); }).join('')}</div></div>
+      <button class="plain" data-a="cat-add"${dis()}>＋ 分類を追加</button>
+      <p class="hint">「週でも見る」をオンにすると、月の予算を日割りして週のまとめに出します。予算を変えると${+month.slice(5)}月から新しい金額になり、前の月までは変わりません。</p></section>
+      <section class="card"><h2>辞書</h2><p class="sub">レシートの品名と分類の対応表です。読み取りのときに使われます。</p>
+        <input class="field" type="search" placeholder="品名でさがす" data-k="dq" data-live="dict" value="${esc(S.dictQuery)}" aria-label="品名でさがす"><div id="dictrows">${dictRows()}</div></section>`;
   }
   function dictRows() {
     const q = S.dictQuery.normalize('NFKC').toLowerCase();
-    const all = Object.entries(S.dict.entries).filter(([k, e]) => !q || (k + ' ' + e.name + ' ' + e.category).normalize('NFKC').toLowerCase().includes(q));
+    const all = Object.entries(S.dict.entries).filter(([k, e]) => !q || (k + ' ' + e.name + ' ' + catLabel(e.category)).normalize('NFKC').toLowerCase().includes(q));
     all.sort((a, b) => a[0].localeCompare(b[0], 'ja'));
     if (!all.length) return '<p class="empty">見つかりません。</p>';
     return `<div class="scroll"><table class="items"><thead><tr><th>品名（レシート表記）</th><th>わかりやすい名前</th><th>分類</th><th></th></tr></thead><tbody>${all.slice(0, 200).map(([k, e]) => `<tr><td class="raw">${esc(k)}</td>
@@ -394,13 +433,14 @@
     if (err) { let n = $('#dlg .flag'); if (!n) { n = document.createElement('div'); n.className = 'mark flag wide'; n.setAttribute('role', 'alert'); $('#dlg .end').before(n); } n.textContent = err; } else closeDialog();
   });
   const cancel = '<button type="button" class="plain" data-close>やめる</button>';
-  function newCategory(done) {
-    dialog(`<h2>新しい分類</h2><label>分類名<input class="field" type="text" name="name" autocomplete="off" autofocus></label><div class="end">${cancel}<button class="primary">追加する</button></div>`, (v) => {
+  const parentSelect = (value, skip) => `<select class="field" name="parent"><option value="">なし（独立した分類）</option>${C.tops(S.ledger).filter((c) => c.name !== skip).map((c) => `<option value="${esc(c.name)}"${c.name === value ? ' selected' : ''}>${esc(c.name)} の内訳</option>`).join('')}</select>`;
+  function newCategory(done, parent) {
+    dialog(`<h2>${parent ? `「${esc(parent)}」の内訳を追加` : '新しい分類'}</h2><label>分類名<input class="field" type="text" name="name" autocomplete="off" autofocus></label><label>親の分類${parentSelect(parent)}</label><div class="end">${cancel}<button class="primary">追加する</button></div>`, (v) => {
       const name = v.name.trim();
       if (!name) return '分類名を入力してください';
       if (name === '+' || name === C.UNSET) return 'この名前は使えません';
-      if (S.ledger.categories.some((c) => c.name === name)) return '同じ名前の分類があります';
-      commit(() => { C.ensureCategories(S.ledger, [name]); if (done) done(name); });
+      if (C.catOf(S.ledger, name)) return '同じ名前の分類があります';
+      commit(() => { C.ensureCategories(S.ledger, [name]); if (v.parent) C.setParent(S.ledger, name, v.parent); if (done) done(name); });
     });
   }
 
@@ -431,9 +471,12 @@
     week(el) { S.view = 'review'; S.week = el.dataset.v; S.receipt = ''; pickWeek(false); render(); },
     receipt(el) { S.receipt = el.dataset.v; render(); },
     goto(el) { const r = receiptOf(el.dataset.v); S.week = r.week; S.receipt = r.key; S.view = 'review'; render(); scrollTo(0, 0); },
-    month(el) { S.month = C.addMonths(S.month, +el.dataset.n); render(); },
+    month(el) { S.month = C.addMonths(S.month, +el.dataset.n); S.weekAt = -1; render(); },
+    sum(el) { S.sum = el.dataset.v; S.openCategory = ''; render(); },
+    'pick-week'(el) { S.weekAt = +el.dataset.v; render(); },
+    fold(el) { S.folded[el.dataset.v] = !S.folded[el.dataset.v]; render(); },
     span(el) { S.span = +el.dataset.v; render(); },
-    'open-month'(el) { S.month = el.dataset.v; S.view = 'month'; render(); },
+    'open-month'(el) { S.month = el.dataset.v; S.view = 'month'; S.sum = 'month'; S.weekAt = -1; render(); },
     category(el) { S.openCategory = S.openCategory === el.dataset.v ? '' : el.dataset.v; render(); const n = $('#catlist'); if (n) n.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); },
     undo() {
       if (!undoState || !canEdit()) return;
@@ -452,7 +495,7 @@
     'item-add'() {
       const r = cur(), rest = r.total == null ? 0 : r.total - C.itemsTotal(r);
       dialog(`<h2>品目を追加</h2><label>品名<input class="field" type="text" name="name" autocomplete="off" autofocus></label><label>金額（税込）<input class="field" type="text" inputmode="numeric" name="amount" value="${rest || ''}"></label>
-        <label>分類<select class="field" name="category"><option value="">分類を選ぶ</option>${S.ledger.categories.map((c) => `<option>${esc(c.name)}</option>`).join('')}</select></label><div class="end">${cancel}<button class="primary">追加する</button></div>`, (v) => {
+        <label>分類<select class="field" name="category"><option value="">分類を選ぶ</option>${catOptions(catTree().map((c) => c.name))}</select></label><div class="end">${cancel}<button class="primary">追加する</button></div>`, (v) => {
         const amount = C.parseAmount(v.amount);
         if (!v.name.trim()) return '品名を入力してください';
         if (amount == null) return '金額を数字で入力してください';
@@ -496,14 +539,27 @@
     },
     'rec-unskip'(el) { commit(() => { delete byId(el.dataset.v).overrides[S.month]; }); },
 
-    'cat-add'() { newCategory(); },
-    'cat-move'(el) { const i = +el.dataset.i, j = i + +el.dataset.n, a = S.ledger.categories; commit(() => { [a[i], a[j]] = [a[j], a[i]]; }); },
+    'cat-add'(el) { newCategory(null, el.dataset.v); },
+    'cat-move'(el) {
+      const a = S.ledger.categories, c = a[+el.dataset.i], sibs = a.filter((x) => (x.parent || '') === (c.parent || '')), o = sibs[sibs.indexOf(c) + +el.dataset.n];
+      if (o) commit(() => { const i = a.indexOf(c), j = a.indexOf(o); a[i] = o; a[j] = c; });
+    },
+    'cat-weekly'(el) {
+      const c = S.ledger.categories[+el.dataset.i];
+      commit(() => { c.weekly = !c.weekly; S.sum = ''; });
+      if (c.weekly && C.budgetIn(c, C.localDate(new Date()).slice(0, 7)) == null) toast('月の予算を入れると、週の残りも出ます');
+    },
+    'cat-parent'(el) {
+      const name = S.ledger.categories[+el.dataset.i].name, c = C.catOf(S.ledger, name);
+      dialog(`<h2>「${esc(name)}」を移す</h2><p>これまでの記録と辞書はそのまま使えます。</p><label>親の分類${parentSelect(c.parent, name)}</label><div class="end">${cancel}<button class="primary">移す</button></div>`, (v) => { commit(() => C.setParent(S.ledger, name, v.parent), `「${name}」を移しました`); });
+    },
     'cat-del'(el) {
       const c = S.ledger.categories[+el.dataset.i], use = C.categoryUse(S.ledger, S.dict, c.name), others = S.ledger.categories.filter((x) => x !== c);
+      if (C.kids(S.ledger, c.name).length) return toast('先に、内訳を削除するか別の分類へ移してください');
       const drop = () => { S.ledger.categories = S.ledger.categories.filter((x) => x.name !== c.name); };
       if (!use.items && !use.words) return commit(drop, `「${c.name}」を削除しました`);
       if (!others.length) return;
-      dialog(`<h2>「${esc(c.name)}」を削除</h2><p>品目${use.items}件、辞書${use.words}件で使っています。移す先の分類を選んでください。</p><label>移す先<select class="field" name="to">${others.map((x) => `<option>${esc(x.name)}</option>`).join('')}</select></label><div class="end">${cancel}<button class="primary">移して削除</button></div>`, (v) => { commit(() => { C.replaceCategory(S.ledger, S.dict, c.name, v.to); drop(); }, `「${c.name}」を削除しました`); });
+      dialog(`<h2>「${esc(c.name)}」を削除</h2><p>品目${use.items}件、辞書${use.words}件で使っています。移す先の分類を選んでください。</p><label>移す先<select class="field" name="to">${catOptions(catTree().filter((x) => x !== c).map((x) => x.name), c.parent)}</select></label><div class="end">${cancel}<button class="primary">移して削除</button></div>`, (v) => { commit(() => { C.replaceCategory(S.ledger, S.dict, c.name, v.to); drop(); }, `「${c.name}」を削除しました`); });
     },
     'dict-del'(el) { const k = el.dataset.v; commit(() => { delete S.dict.entries[k]; }, `「${k}」を辞書から削除しました`); }
   };
@@ -523,6 +579,11 @@
       const k = el.dataset.v, put = (n) => { Object.assign(S.dict.entries[k], { category: n, source: '修正', updatedAt: C.localDate(new Date()) }); };
       if (el.value === '+') { schedule(); return newCategory(put); }
       if (el.value) commit(() => put(el.value));
+    },
+    'cat-budget'(el) {
+      const c = S.ledger.categories[+el.dataset.i], m = C.localDate(new Date()).slice(0, 7), text = el.value.trim(), n = text ? C.parseAmount(text) : null, old = C.budgetIn(c, m);
+      if (text && (n == null || n < 0)) { el.value = old == null ? '' : old.toLocaleString('ja-JP'); return toast('予算は0以上の数字で入力してください'); }
+      if (n !== old) commit(() => { C.setBudget(c, m, n); }); else schedule();
     },
     'cat-name'(el) {
       const c = S.ledger.categories[+el.dataset.i], name = el.value.trim();

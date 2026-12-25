@@ -80,13 +80,71 @@
     return { format: LEDGER_FORMAT, schemaVersion: SCHEMA, revision: 0, updatedAt: '', categories: [], receipts: [], deletedReceipts: [], manual: [], recurring: [] };
   }
   function nextColor(categories) {
-    const used = categories.map((c) => c.color);
+    const used = categories.filter((c) => !c.parent).map((c) => c.color);
     return COLORS.find((c) => !used.includes(c)) || '#8C7B70';
   }
   function ensureCategories(ledger, names) {
     for (const name of names) {
       if (name && !ledger.categories.some((c) => c.name === name)) ledger.categories.push({ name, color: nextColor(ledger.categories) });
     }
+  }
+
+  /* ---- 分類の親子（2段まで）と予算 ----
+     品目は分類名を1つだけ持つ。親子は分類の側に parent（親の名前）として持つので、後から付け外しできる */
+  const catOf = (ledger, name) => ledger.categories.find((c) => c.name === name);
+  const tops = (ledger) => ledger.categories.filter((c) => !c.parent);
+  const kids = (ledger, name) => ledger.categories.filter((c) => c.parent === name);
+  function topOf(ledger, name) { const c = catOf(ledger, name); return c && c.parent ? c.parent : name; }
+  function parentMap(ledger) { return Object.fromEntries(ledger.categories.filter((c) => c.parent).map((c) => [c.name, c.parent])); }
+  function setParent(ledger, name, parent) {
+    const c = catOf(ledger, name);
+    if (parent) {
+      const p = catOf(ledger, parent);
+      if (!c || !p || p === c || p.parent || kids(ledger, name).length) return false;
+      c.parent = parent;
+    } else if (c && c.parent) { delete c.parent; if (tops(ledger).some((x) => x !== c && x.color === c.color)) c.color = nextColor(ledger.categories.filter((x) => x !== c)); }
+    return true;
+  }
+  /* 予算は「いつの月から」の履歴で持ち、変えても過去の月は変わらない */
+  function budgetIn(cat, month) {
+    const b = (cat.budgets || []).filter((x) => x.from <= month).sort((x, y) => x.from.localeCompare(y.from)).pop();
+    return b && b.amount != null ? b.amount : null;
+  }
+  function setBudget(cat, month, amount) {
+    cat.budgets = (cat.budgets || []).filter((x) => x.from < month);
+    cat.budgets.push({ from: month, amount });
+  }
+  /* 月曜始まりの週。月をまたぐ週は月の境目で区切る */
+  function monthWeeks(month) {
+    const [y, m] = month.split('-').map(Number), n = daysIn(month), out = [];
+    for (let d = 1; d <= n;) {
+      const wd = (new Date(y, m - 1, d).getDay() + 6) % 7, to = Math.min(n, d + 6 - wd);
+      out.push({ from: d, to, start: `${month}-${pad(d)}`, end: `${month}-${pad(to)}` });
+      d = to + 1;
+    }
+    return out;
+  }
+  /* 日割り。端数で合計がずれないよう、月初からの累計の差で出す */
+  function weekBudget(amount, month, w) {
+    const n = daysIn(month), upTo = (d) => Math.round(amount * d / n);
+    return upTo(w.to) - upTo(w.from - 1);
+  }
+  /* 親の分類ごとの状況。week を渡すと「週でも見る」分類だけを、その週の分で出す */
+  function status(ledger, month, week) {
+    const used = {}, list = entries(ledger, month).filter((e) => e.kind !== '収入' && (!week || (e.date >= week.start && e.date <= week.end)));
+    for (const e of list) used[e.category] = (used[e.category] || 0) + e.amount;
+    const rows = [], known = new Set(ledger.categories.map((c) => c.name));
+    for (const c of tops(ledger)) {
+      if (week && !c.weekly) continue;
+      const own = used[c.name] || 0, ks = kids(ledger, c.name).map((k) => ({ name: k.name, used: used[k.name] || 0 }));
+      const b = budgetIn(c, month), total = own + ks.reduce((s, k) => s + k.used, 0);
+      const names = [c.name].concat(ks.map((k) => k.name));
+      if (b == null && !list.some((e) => names.includes(e.category)) && !week) continue;
+      rows.push({ name: c.name, color: c.color, used: total, budget: b == null ? null : week ? weekBudget(b, month, week) : b, own, kids: ks.filter((k) => k.used) });
+    }
+    if (!week) for (const n of Object.keys(used)) if (!known.has(n)) rows.push({ name: n, color: '#8C7B70', used: used[n], budget: null, own: used[n], kids: [] });
+    const planned = rows.filter((r) => r.budget != null);
+    return { rows, list, planned: planned.length, budget: planned.reduce((s, r) => s + r.budget, 0), used: planned.reduce((s, r) => s + r.used, 0) };
   }
 
   function toReceipt(week, r) {
@@ -254,8 +312,9 @@
     ledger.receipts.forEach((r) => r.items.forEach((i) => { if (i.category === from) i.category = to; }));
     ledger.manual.concat(ledger.recurring).forEach((m) => { if (m.category === from) m.category = to; });
     Object.values(dict.entries).forEach((e) => { if (e.category === from) e.category = to; });
+    ledger.categories.forEach((c) => { if (c.parent === from) c.parent = to; });
   }
 
-  root.HBCore = { UNSET, COLORS, DEFAULT_CATEGORIES, LEDGER_FORMAT, DICT_FORMAT, SCAN_FORMAT, SCHEMA, yen, uid, localDate, nowIso, monthOf, addMonths, daysIn, monthLabel, dateLabel, parseAmount, normalizeName, newDictionary, isGuessEntry, dictIndex, learn, newLedger, nextColor, ensureCategories, mergeScan, applyDictionary, itemsTotal, problems, guesses, confirmReceipt, weekLabel, weeks, recurringIn, changeRecurringFrom, entries, summary, categoryUse, replaceCategory };
+  root.HBCore = { UNSET, COLORS, DEFAULT_CATEGORIES, LEDGER_FORMAT, DICT_FORMAT, SCAN_FORMAT, SCHEMA, yen, uid, localDate, nowIso, monthOf, addMonths, daysIn, monthLabel, dateLabel, parseAmount, normalizeName, newDictionary, isGuessEntry, dictIndex, learn, newLedger, nextColor, ensureCategories, mergeScan, applyDictionary, itemsTotal, problems, guesses, confirmReceipt, weekLabel, weeks, recurringIn, changeRecurringFrom, entries, summary, categoryUse, replaceCategory, catOf, tops, kids, topOf, parentMap, setParent, budgetIn, setBudget, monthWeeks, weekBudget, status };
   if (typeof module !== 'undefined') module.exports = root.HBCore;
 })(typeof window !== 'undefined' ? window : globalThis);

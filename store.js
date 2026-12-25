@@ -92,7 +92,10 @@
     const ledger = Object.assign(C.newLedger(), ledgerOnDisk || {});
     const dict = Object.assign(C.newDictionary(), (dirs.dict && await readJson(dirs.dict, DICT)) || {});
     knownRevision = ledger.revision; dictStamp = dict.updatedAt || '';
+    const had = new Set(ledger.categories.map((c) => c.name));
     C.ensureCategories(ledger, dict.categories || []);
+    // 辞書にだけある分類は、親子も辞書から戻す
+    for (const [name, parent] of Object.entries(dict.parents || {})) if (!had.has(name) && C.catOf(ledger, name)) C.setParent(ledger, name, parent);
 
     const files = [];
     for (const name of (await names(dirs.scans)).filter((n) => /\.json$/i.test(n))) {
@@ -128,11 +131,11 @@
     knownRevision = next.revision;
 
     const diskDict = await readJson(dirs.dict, DICT);
-    const out = Object.assign({}, dict, { categories: ledger.categories.map((c) => c.name) });
+    const out = Object.assign({}, dict, { categories: ledger.categories.map((c) => c.name), parents: C.parentMap(ledger) });
     if (diskDict && (diskDict.updatedAt || '') !== dictStamp) {
       out.entries = Object.assign({}, diskDict.entries, dict.entries);
     }
-    const body = (d) => JSON.stringify([d.categories, d.entries]);
+    const body = (d) => JSON.stringify([d.categories, d.parents || {}, d.entries]);
     if (!diskDict || body(diskDict) !== body(out)) {
       out.updatedAt = C.nowIso();
       await writeJson(dirs.dict, DICT, out);
