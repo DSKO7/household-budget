@@ -78,7 +78,7 @@ dialog{border:0;border-radius:16px;padding:24px;width:min(440px,92vw);color:var(
 textarea.cell{display:block;field-sizing:content;resize:none;line-height:1.45}
 .chip:not(.field){max-width:210px}
 .left{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;font-variant-numeric:tabular-nums;white-space:nowrap}.left em{font-style:normal;font-size:12px;font-weight:700}.left b,.tile .left b{display:inline;font-size:16px;line-height:1.2}.left.ok{background:#E0EEDF;color:#245433}.left.ng{background:#FADCD8;color:#8E1C15}.left.none{background:var(--side);color:var(--sub);font-size:12px}.tile .left.big{margin-top:6px}.tile .left.big b{font-size:24px}
-.q{display:grid;grid-template-columns:110px minmax(0,1fr) 132px;gap:16px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}h2+.q{border-top:0}.q .n{display:flex;align-items:center;font-size:15px;overflow-wrap:anywhere}.q>.left,.q>.num{justify-self:end}
+.q{display:grid;grid-template-columns:110px minmax(0,1fr) 158px;gap:16px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}h2+.q{border-top:0}.q .n{display:flex;align-items:center;font-size:15px;overflow-wrap:anywhere}.q>.left,.q>.num{justify-self:end}
 .fold{width:26px;height:30px;margin-left:-8px;padding:0;border:0;border-radius:6px;background:none;color:var(--mid)}.fold:hover{background:#FBF2E6}
 .gauge{display:block;width:100%;padding:8px 0 4px;border:0;border-radius:8px;background:none;text-align:left}.gauge:hover,.gauge[aria-expanded=true]{background:#FBF5EC}
 .tr{display:block;position:relative;height:18px;background:var(--side);border-radius:4px}.tr i{position:absolute;left:0;top:0;height:100%;border-radius:4px 0 0 4px}.tr .ov{left:75%;border-radius:0 4px 4px 0;background:repeating-linear-gradient(135deg,#B3261E 0 5px,#E88A80 5px 9px)}.tr s{position:absolute;left:75%;top:-5px;bottom:-5px;width:2px;background:var(--ink)}.tr.thin{height:9px}.tr.thin i{opacity:.65}
@@ -96,11 +96,11 @@ button.q{width:100%;border:0;background:none;text-align:left;border-radius:8px}.
 .reader.late{border-left:5px solid #C98A1B}
 .week.now{outline:2px solid #C2673F}.week h2 .tag{margin-left:8px;vertical-align:middle}
 .picked{margin-top:16px;padding:16px;border-radius:12px;background:#FBF5EC}
-/* まとめの行: 使った金額を一番大きく、グラフの左に縦にそろえる */
+/* まとめの行: 使った金額は青い座布団で、グラフの左に縦にそろえる。文字は分類と同じ大きさ */
 .gauge{display:grid;grid-template-columns:112px minmax(0,1fr);column-gap:20px;align-items:center;padding:8px 0}
-.us{text-align:right;font-size:24px;font-weight:700;line-height:1.2;white-space:nowrap;font-variant-numeric:tabular-nums}
+.us{justify-self:end;padding:5px 12px;border-radius:999px;background:#DFEAF5;color:#1F4468;font-size:15px;font-weight:700;line-height:1.3;white-space:nowrap;font-variant-numeric:tabular-nums}
 .gauge .cap{grid-column:2;height:16px;margin-top:0}.gauge:has(.cap){padding:16px 0 0}
-.q>.left{padding:0;background:none;font-size:14px;font-weight:700}.q>.left em,.q>.left b{font-size:14px}.q>.left.none{font-size:13px;font-weight:500}
-.q.kid .gauge{padding:2px 0;background:none}.q.kid .us{font-size:17px}
-.q.qh{padding:0 0 4px;border-top:0;font-size:12px;color:var(--sub)}.q.qh .gauge{padding:0;background:none}.q.qh .us{font-size:12px;font-weight:500}.q.qh .end{justify-self:end}
-@media (max-width:860px){.q{grid-template-columns:76px minmax(0,1fr) 104px;gap:10px}.gauge{grid-template-columns:84px minmax(0,1fr);column-gap:12px}.us{font-size:18px}.q>.left svg{display:none}}
+.q>.left{padding:5px 12px;font-size:15px;line-height:1.3}.q>.left em,.q>.left b{font-size:15px;line-height:1.3}
+.q.kid .gauge{padding:2px 0;background:none}.q.kid .us{padding:3px 12px;font-size:13px}
+.q.qh{padding:0 0 4px;border-top:0;font-size:12px;color:var(--sub)}.q.qh .gauge{padding:0;background:none}.q.qh .us{padding:0 12px 0 0;background:none;color:inherit;font-size:12px;font-weight:500}.q.qh .end{justify-self:end;padding-right:12px}
+@media (max-width:860px){.q{grid-template-columns:76px minmax(0,1fr) 124px;gap:10px}.gauge{grid-template-columns:84px minmax(0,1fr);column-gap:12px}.us,.q.kid .us{padding-left:8px;padding-right:8px}.q>.left{padding:5px 8px}.q>.left svg{display:none}}
