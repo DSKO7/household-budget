@@ -331,11 +331,12 @@
     const at = wk == null ? '' : wk, isOpen = (name) => S.openCategory === name && S.openWeek === at;
     return `<div class="q"><span class="n">${sub.length ? `<button class="fold" data-a="fold" data-v="${n}" data-k="fold${at}-${n}" aria-expanded="${!folded}" aria-label="${n}の内訳">${folded ? '▸' : '▾'}</button>` : ''}<b>${n}</b></span>
       <button class="gauge" data-a="category" data-v="${n}" data-w="${at}" data-k="cat${at}-${n}" aria-expanded="${isOpen(r.name)}" aria-label="${n} 使った金額 ${yen(r.used)}${has ? ` 予算 ${yen(r.budget)}` : ''}" data-tip="${esc(`${r.name}\n使った ${yen(r.used)}${has ? `\n予算 ${yen(r.budget)}（${Math.round(r.used / Math.max(1, r.budget) * 100)}%）` : ''}${last != null ? `\n先月 ${yen(last)}` : ''}`)}">
-        <span class="tr"><i style="width:${Math.min(75, w(r.used))}%;background:${esc(r.color)}"></i>${over ? `<i class="ov" style="width:${Math.min(25, w(r.used) - 75)}%"></i>` : ''}${has ? '<s></s>' : ''}</span>
-        <span class="cap"><span>使った ${yen(r.used)}</span>${has ? `<span class="bl">予算 ${yen(r.budget)}</span>` : ''}</span></button>
+        <span class="us">${yen(r.used)}</span><span class="tr"><i style="width:${Math.min(75, w(r.used))}%;background:${esc(r.color)}"></i>${over ? `<i class="ov" style="width:${Math.min(25, w(r.used) - 75)}%"></i>` : ''}${has ? '<s></s>' : ''}</span>
+        ${has ? `<span class="cap"><span class="bl">予算 ${yen(r.budget)}</span></span>` : ''}</button>
       ${has ? left(r.budget - r.used) : '<span class="left none">予算なし</span>'}</div>
-      ${folded ? '' : sub.map((x) => { const v = x.name || r.name + '\n'; return `<button class="q kid" data-a="category" data-v="${esc(v)}" data-w="${at}" data-k="kid${at}-${n}-${esc(x.name)}" aria-expanded="${isOpen(v)}"><span class="n">${esc(x.name || '内訳なし')}</span><span class="tr thin"><i style="width:${w(x.used)}%;background:${esc(r.color)}"></i></span><span class="num">${yen(x.used)}</span></button>`; }).join('')}`;
+      ${folded ? '' : sub.map((x) => { const v = x.name || r.name + '\n'; return `<button class="q kid" data-a="category" data-v="${esc(v)}" data-w="${at}" data-k="kid${at}-${n}-${esc(x.name)}" aria-expanded="${isOpen(v)}"><span class="n">${esc(x.name || '内訳なし')}</span><span class="gauge"><span class="us">${yen(x.used)}</span><span class="tr thin"><i style="width:${w(x.used)}%;background:${esc(r.color)}"></i></span></span></button>`; }).join('')}`;
   }
+  const rowHead = '<div class="q qh"><span>分類</span><span class="gauge"><span class="us">使った金額</span></span><span class="end">予算との差</span></div>';
   /* 押した分類の品目。親なら内訳も含める。末尾の改行は「内訳なし」の印 */
   function categoryItems(list, wk) {
     const pick = S.openCategory, exact = pick.endsWith('\n'), name = pick.trim(), L = S.ledger;
@@ -366,7 +367,7 @@
     if (!all.length) return `<section class="card"><p class="empty">週で見る分類がまだありません。「分類・予算・辞書」で「週でも見る」をオンにしてください。</p>${budgetButton()}</section>`;
     return `<p class="hint">${barHint(all)}</p>${ws.map((w, i) => {
       const now = today >= w.start && today <= w.end;
-      return `<section class="card week${now ? ' now' : ''}"><h2>${i + 1}週目　${C.dateLabel(w.start)}〜${C.dateLabel(w.end)}${now ? ' <span class="tag ok">今週</span>' : w.start > today ? ' <span class="tag">これから</span>' : ''}</h2>${w.st.rows.map((r) => budgetRow(r, null, top, String(i))).join('')}${categoryItems(w.st.list, String(i))}</section>`;
+      return `<section class="card week${now ? ' now' : ''}"><h2>${i + 1}週目　${C.dateLabel(w.start)}〜${C.dateLabel(w.end)}${now ? ' <span class="tag ok">今週</span>' : w.start > today ? ' <span class="tag">これから</span>' : ''}</h2>${rowHead}${w.st.rows.map((r) => budgetRow(r, null, top, String(i))).join('')}${categoryItems(w.st.list, String(i))}</section>`;
     }).join('')}`;
   }
   function monthCards() {
@@ -375,7 +376,7 @@
     const term = S.month === C.localDate(new Date()).slice(0, 7) ? '今月' : 'この月', diff = now.expense - last.expense, top = topUsed(st.rows);
     return `${st.planned ? `<div class="tiles"><div class="tile"><small>${term}の予算</small><b>${yen(st.budget)}</b></div><div class="tile"><small>使った金額（予算のある分類）</small><b>${yen(st.used)}</b></div><div class="tile"><small>予算との差</small>${left(st.budget - st.used, 'big')}</div></div>` : ''}
       <section class="card"><h2>分類別</h2>
-        ${st.rows.length ? st.rows.map((r) => budgetRow(r, lastOf(r.name), top)).join('') + `<p class="hint">${barHint(st.rows)}</p>` : '<p class="empty">分類がまだありません。</p>'}
+        ${st.rows.length ? rowHead + st.rows.map((r) => budgetRow(r, lastOf(r.name), top)).join('') + `<p class="hint">${barHint(st.rows)}</p>` : '<p class="empty">分類がまだありません。</p>'}
         ${st.planned ? '' : budgetButton()}${categoryItems(st.list, '')}</section>
       <div class="tiles small"><div class="tile"><small>支出の合計（予算なしの分類も含む）</small><b>${yen(now.expense)}</b><small>${last.expense ? (diff === 0 ? '先月と同じ' : `先月より ${yen(Math.abs(diff))} ${diff > 0 ? '多い' : '少ない'}`) : '先月の記録はありません'}</small></div>
         <div class="tile"><small>収入</small><b>${yen(now.income)}</b><small>${now.income ? `支出との差 ${yen(now.income - now.expense)}` : '手入力で記録できます'}</small></div>
