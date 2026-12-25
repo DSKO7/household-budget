@@ -129,7 +129,7 @@
     const n = daysIn(month), upTo = (d) => Math.round(amount * d / n);
     return upTo(w.to) - upTo(w.from - 1);
   }
-  /* 親の分類ごとの状況。week を渡すと「週でも見る」分類だけを、その週の分で出す */
+  /* 親の分類ごとの状況。week を渡すと「週でも見る」分類だけを、その週の分で出す。支出のない分類も0円で出す */
   function status(ledger, month, week) {
     const used = {}, list = entries(ledger, month).filter((e) => e.kind !== '収入' && (!week || (e.date >= week.start && e.date <= week.end)));
     for (const e of list) used[e.category] = (used[e.category] || 0) + e.amount;
@@ -138,9 +138,7 @@
       if (week && !c.weekly) continue;
       const own = used[c.name] || 0, ks = kids(ledger, c.name).map((k) => ({ name: k.name, used: used[k.name] || 0 }));
       const b = budgetIn(c, month), total = own + ks.reduce((s, k) => s + k.used, 0);
-      const names = [c.name].concat(ks.map((k) => k.name));
-      if (b == null && !list.some((e) => names.includes(e.category)) && !week) continue;
-      rows.push({ name: c.name, color: c.color, used: total, budget: b == null ? null : week ? weekBudget(b, month, week) : b, own, kids: ks.filter((k) => k.used) });
+      rows.push({ name: c.name, color: c.color, used: total, budget: b == null ? null : week ? weekBudget(b, month, week) : b, own, kids: ks });
     }
     if (!week) for (const n of Object.keys(used)) if (!known.has(n)) rows.push({ name: n, color: '#8C7B70', used: used[n], budget: null, own: used[n], kids: [] });
     const planned = rows.filter((r) => r.budget != null);
