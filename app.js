@@ -320,7 +320,7 @@
   }
 
   /* ===== まとめ（週・月） ===== */
-  const ICON = { ok: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="7" fill="#2F6B40"/><path d="M4 7.2l2.1 2.1L10 5.2" stroke="#fff" stroke-width="1.7" fill="none"/></svg>', ng: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 .8L13.6 13H.4Z" fill="#B3261E"/><path d="M7 5v3.6M7 10v1.4" stroke="#fff" stroke-width="1.5"/></svg>' };
+  const ICON = { ok: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><circle cx="7" cy="7" r="7" fill="#2F6B40"/><path d="M4 7.2l2.1 2.1L10 5.2" stroke="#fff" stroke-width="1.7" fill="none"/></svg>', ng: '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 .8L13.6 13H.4Z" fill="#5A2D91"/><path d="M7 5v3.6M7 10v1.4" stroke="#fff" stroke-width="1.5"/></svg>' };
   const left = (d, cls) => `<span class="left ${d < 0 ? 'ng' : 'ok'} ${cls || ''}">${d < 0 ? ICON.ng : ICON.ok}<em>${d < 0 ? '超過' : '残り'}</em><b>${yen(Math.abs(d))}</b></span>`;
   /* 予算の線は全部の行で同じ位置（幅の75%）。超えた分は線の右に出す */
   /* 予算があれば予算を75%の位置に、なければ予算なしの分類の最大額（top）を75%の位置に合わせる。内訳は親と同じ縮尺 */
@@ -329,13 +329,14 @@
     const w = (v) => Math.max(0, Math.min(100, Math.round(v * k * 10) / 10)), n = esc(r.name), folded = S.folded[r.name];
     const sub = r.kids.length ? r.kids.concat(r.own ? [{ name: '', used: r.own }] : []) : [];
     const at = wk == null ? '' : wk, isOpen = (name) => S.openCategory === name && S.openWeek === at;
-    return `<div class="q"><span class="n">${sub.length ? `<button class="fold" data-a="fold" data-v="${n}" data-k="fold${at}-${n}" aria-expanded="${!folded}" aria-label="${n}の内訳">${folded ? '▸' : '▾'}</button>` : ''}<b>${n}</b></span>
+    return `<div class="q"><span class="n">${sub.length ? `<button class="fold" data-a="fold" data-v="${n}" data-k="fold${at}-${n}" aria-expanded="${!folded}" aria-label="${n}の内訳">${folded ? '▸' : '▾'}</button>` : ''}${label(r.name, r.color)}</span>
       <button class="gauge" data-a="category" data-v="${n}" data-w="${at}" data-k="cat${at}-${n}" aria-expanded="${isOpen(r.name)}" aria-label="${n} 使った金額 ${yen(r.used)}${has ? ` 予算 ${yen(r.budget)}` : ''}" data-tip="${esc(`${r.name}\n使った ${yen(r.used)}${has ? `\n予算 ${yen(r.budget)}（${Math.round(r.used / Math.max(1, r.budget) * 100)}%）` : ''}${last != null ? `\n先月 ${yen(last)}` : ''}`)}">
-        <span class="us">${yen(r.used)}</span><span class="tr"><i style="width:${Math.min(75, w(r.used))}%;background:${esc(r.color)}"></i>${over ? `<i class="ov" style="width:${Math.min(25, w(r.used) - 75)}%"></i>` : ''}${has ? '<s></s>' : ''}</span>
+        <span class="us">${yen(r.used)}</span><span class="tr"><i style="width:${Math.min(75, w(r.used))}%"></i>${over ? `<i class="ov" style="width:${Math.min(25, w(r.used) - 75)}%"></i>` : ''}${has ? '<s></s>' : ''}</span>
         ${has ? `<span class="cap"><span class="bl">予算 ${yen(r.budget)}</span></span>` : ''}</button>
       ${has ? left(r.budget - r.used) : '<span class="left none">予算なし</span>'}</div>
-      ${folded ? '' : sub.map((x) => { const v = x.name || r.name + '\n'; return `<button class="q kid" data-a="category" data-v="${esc(v)}" data-w="${at}" data-k="kid${at}-${n}-${esc(x.name)}" aria-expanded="${isOpen(v)}"><span class="n">${esc(x.name || '内訳なし')}</span><span class="gauge"><span class="us">${yen(x.used)}</span><span class="tr thin"><i style="width:${w(x.used)}%;background:${esc(r.color)}"></i></span></span></button>`; }).join('')}`;
+      ${folded ? '' : sub.map((x) => { const v = x.name || r.name + '\n'; return `<button class="q kid" data-a="category" data-v="${esc(v)}" data-w="${at}" data-k="kid${at}-${n}-${esc(x.name)}" aria-expanded="${isOpen(v)}"><span class="n">${label(x.name || '内訳なし', r.color)}</span><span class="gauge"><span class="us">${yen(x.used)}</span><span class="tr thin"><i style="width:${w(x.used)}%"></i></span></span></button>`; }).join('')}`;
   }
+  const label = (name, color) => `<b class="chip name" style="--c:${esc(color)}">${esc(name)}</b>`; // 「確認・修正」の分類と同じ見た目
   const rowHead = '<div class="q qh"><span>分類</span><span class="gauge"><span class="us">使った金額</span></span><span class="end">予算との差</span></div>';
   /* 押した分類の品目。親なら内訳も含める。末尾の改行は「内訳なし」の印 */
   function categoryItems(list, wk) {
@@ -346,7 +347,7 @@
         ${items.map((e) => `<tr><td class="nw">${C.dateLabel(e.date)}</td><td>${esc(e.name)}${e.type === 'レシート' ? (e.open ? ' <span class="tag guess">未確認</span>' : '') : ` <span class="tag">${e.type === '毎月' ? '手入力・毎月' : '手入力'}</span>`}</td>${withCat ? `<td>${e.category === name ? '' : esc(e.category)}</td>` : ''}<td>${e.key ? `<button class="link" data-a="goto" data-v="${esc(e.key)}">${esc(e.where || '店名不明')}</button>` : esc(e.where)}</td><td class="num">${yen(e.amount)}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">この期間の品目はありません。</p>'}</div>`;
   }
   const topUsed = (rows) => Math.max(1, ...rows.filter((r) => r.budget == null).map((r) => r.used));
-  const barHint = (rows) => `分類を押すと品目の一覧が出ます。${rows.some((r) => r.budget != null) ? '縦の線が予算、赤いしま模様が超えた分です。' : ''}${rows.some((r) => r.budget == null) ? '「予算なし」の棒は、予算のない分類どうしで金額を比べる長さです。' : ''}`;
+  const barHint = (rows) => `分類を押すと品目の一覧が出ます。${rows.some((r) => r.budget != null) ? '縦の線が予算、紫のしま模様が超えた分です。' : ''}${rows.some((r) => r.budget == null) ? '「予算なし」の棒は、予算のない分類どうしで金額を比べる長さです。' : ''}`;
   function viewMonth() {
     const L = S.ledger;
     if (!S.sum) S.sum = C.tops(L).some((c) => c.weekly) ? 'week' : 'month';
