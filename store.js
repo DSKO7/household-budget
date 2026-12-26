@@ -108,7 +108,7 @@
       files.push(f);
     }
     C.applyDictionary(ledger, dict);
-    const info = { files, inbox: dirs.inbox ? await names(dirs.inbox) : [], trouble: dirs.trouble ? await names(dirs.trouble) : [], loadedAt: C.nowIso() };
+    const info = { runs: await readerRuns(), files, inbox: dirs.inbox ? await names(dirs.inbox) : [], trouble: dirs.trouble ? await names(dirs.trouble) : [], loadedAt: C.nowIso() };
     await saveCache(ledger, dict, info);
     return { ledger, dict, info };
   }
@@ -178,6 +178,13 @@
     // 受け取った直後は status.json が前回のままなので、running.json があれば読み取り中とみなす
     const run = await child(dir, 'running.json', 'file'), st = (await readJson(dir, STATUS).catch(() => null)) || { state: 'idle' };
     return run && st.state !== 'running' ? { state: 'running', at: new Date((await run.getFile()).lastModified).toISOString() } : st;
+  }
+  /* 読み取りの記録。Mac mini の見張りが1回ごとに書き足す。読めなくても家計簿は開けるようにする */
+  async function readerRuns() {
+    try {
+      const dir = dirs.ask || (dirs.ask = await child(rootDir, DIR.ask, 'dir')), h = dir && await readJson(dir, 'history.json');
+      return h && Array.isArray(h.runs) ? h.runs.filter((r) => r && !isNaN(new Date(r.at))) : [];
+    } catch (e) { return null; }
   }
   async function askReader() {
     dirs.ask = await child(rootDir, DIR.ask, 'dir') || await rootDir.getDirectoryHandle(DIR.ask, { create: true });

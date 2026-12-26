@@ -12,7 +12,7 @@
     error: null, offline: false, mode: 'edit', handle: null,
     ledger: C.newLedger(), dict: C.newDictionary(), info: { files: [], inbox: [], trouble: [] },
     view: 'review', week: '', receipt: '', month: C.localDate(new Date()).slice(0, 7), openCategory: '', span: 6, sum: '', openWeek: '', folded: {},
-    form: null, dictQuery: '', save: 'idle', saveError: '', cacheAt: '', reader: { state: 'idle' }
+    form: null, dictQuery: '', save: 'idle', saveError: '', cacheAt: '', reader: { state: 'idle' }, logMonth: C.localDate(new Date()).slice(0, 7)
   };
   const canEdit = () => S.phase === 'ready' && S.mode === 'edit' && !S.offline;
   const dis = () => (canEdit() ? '' : ' disabled');
@@ -236,6 +236,20 @@
     }
     return `<section class="card reader${cls}" aria-live="polite"><div><b>${esc(text)}</b><small>${esc(sub)}</small></div>${end}</section>`;
   }
+  function readerLog() {
+    const all = S.info.runs, runs = (all || []).filter((r) => C.localDate(new Date(r.at)).startsWith(S.logMonth)).sort((a, b) => new Date(b.at) - new Date(a.at));
+    const sum = (k) => runs.reduce((s, r) => s + (Number(r[k]) || 0), 0), usd = (v) => (typeof v === 'number' ? `$${v.toFixed(2)}` : '—');
+    const time = (s) => (s == null ? '—' : `${s >= 60 ? `${Math.floor(s / 60)}分` : ''}${s % 60}秒`);
+    const state = (r) => (r.state === 'done' ? '<span class="tag ok">完了</span>' : r.state === 'partial' ? `<span class="tag guess">${Number(r.left) || 0}枚残り</span>` : '<span class="tag bad">失敗</span>');
+    const rows = runs.map((r) => {
+      const d = new Date(r.at), at = `${C.dateLabel(C.localDate(d))} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+      return `<tr><td class="nw">${at}</td><td class="num">${r.photos == null ? '—' : `${Number(r.photos)}枚`}</td><td class="num">${time(r.seconds == null ? null : Number(r.seconds))}</td><td class="num">${usd(r.usd)}</td><td>${state(r)}</td></tr>`;
+    }).join('');
+    return `<section class="card"><div class="loghead"><h2>読み取りの記録</h2><div class="monthbar"><button class="square" data-a="log-month" data-n="-1" data-k="log-prev" aria-label="前の月の記録">‹</button><span>${C.monthLabel(S.logMonth)}</span><button class="square" data-a="log-month" data-n="1" data-k="log-next" aria-label="次の月の記録">›</button></div></div>
+      ${rows ? `<div class="logsum"><span><small>読み取り</small><b>${runs.length}回</b></span><span><small>写真</small><b>${sum('photos')}枚</b></span><span><small>使用量の目安</small><b>${usd(sum('usd'))}</b></span></div>
+      <div class="scroll"><table class="log"><thead><tr><th>日時</th><th class="num">写真</th><th class="num">かかった時間</th><th class="num">使用量の目安</th><th>結果</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="hint">使用量の目安は、同じ量を従量課金で使った場合の金額です。Proプランでは請求されません。回ごとの大小を比べるために使います。</p>` : `<p class="empty">${all === null ? '記録を読み込めませんでした。' : 'この月の読み取りはありません。'}</p>`}</section>`;
+  }
   function viewInbox() {
     const ws = new Map(C.weeks(S.ledger).map((w) => [w.week, w]));
     const rows = S.info.files.slice().reverse().map((f) => {
@@ -252,6 +266,7 @@
       </div>
       ${readerCard(inbox.length)}
       <section class="card"><h2>読み取り結果</h2>${rows || '<p class="empty">まだ読み取り結果がありません。「受付」フォルダに写真を入れると、次の読み取りのあとここに届きます。</p>'}</section>
+      ${readerLog()}
       <section class="card"><h2>このMacの設定</h2>
         <div class="row"><span>使い方<small>家計簿を直すのは1台だけにします</small></span><span class="seg small" role="radiogroup" aria-label="使い方">
           <button role="radio" aria-checked="${S.mode === 'edit'}" data-a="mode" data-v="edit">編集する</button><button role="radio" aria-checked="${S.mode === 'view'}" data-a="mode" data-v="view">見るだけ</button></span></div>
@@ -511,6 +526,7 @@
     choose: chooseFolder,
     async resume() { if (await FS.allowed(S.handle, wantMode(), true).catch(() => false)) connect(); else { S.phase = 'resume'; render(); } },
     async reload() { if (dirty) await flush(); if (!dirty) connect(); },
+    'log-month'(el) { S.logMonth = C.addMonths(S.logMonth, +el.dataset.n); render(); },
     async ask(el) {
       if (!canEdit()) return;
       el.disabled = true; // 二度押しを防ぐ

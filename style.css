@@ -112,3 +112,6 @@ button.q{width:100%;border:0;background:none;text-align:left;border-radius:8px}.
 .fold{position:absolute;left:0;width:20px;margin-left:-4px}
 .chip.name{display:inline-block;min-height:0;min-width:64px;max-width:100%;padding:5px 14px;font-size:15px;line-height:1.3;cursor:inherit;overflow-wrap:anywhere}.q.kid .chip.name{padding:3px 12px;font-size:13px;min-width:56px}
 .tr i:not(.ov){background:var(--bar)}.tr.thin i{opacity:.5}
+.loghead{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:12px}.loghead h2{margin:0}
+.logsum{display:flex;gap:40px;padding:14px 20px;margin-bottom:8px;border-radius:12px;background:#FBF5EC}.logsum small,.logsum b{display:block}.logsum b{font-size:20px;font-variant-numeric:tabular-nums}
+.log .num{text-align:right;font-variant-numeric:tabular-nums}.log td:last-child,.log th:last-child{padding-left:32px;width:140px}.log td{padding-top:9px;padding-bottom:9px}
